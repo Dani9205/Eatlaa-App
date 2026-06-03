@@ -7,7 +7,7 @@ const {
 } = require('../utils/sendEmail');
 
 const TOKEN_EXPIRY_SECONDS = 7 * 24 * 60 * 60;
-const CODE_EXPIRY_MINUTES = 10;
+const CODE_EXPIRY_MINUTES = 3;
 
 const hashPassword = (password) => {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -52,7 +52,7 @@ const signToken = (payload) => {
 };
 
 const generateCode = () =>
-  Math.floor(1000 + Math.random() * 9000).toString();
+  Math.floor(100000 + Math.random() * 900000).toString();
 
 const codeExpiryDate = () =>
   new Date(Date.now() + CODE_EXPIRY_MINUTES * 60 * 1000);
