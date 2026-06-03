@@ -74,7 +74,71 @@ const userResponse = (user) => ({
 
 
 
-//signup
+////signup
+// exports.signup = async (req, res) => {
+//   try {
+//     const { firstName, lastName, email, phone, password, confirmPassword } = req.body;
+
+//     if (!firstName || !email || !password || !confirmPassword) {
+//       return res.status(400).json({
+//         success: false,
+//         message: 'First name, email, password, and confirm password are required.',
+//       });
+//     }
+
+//     if (password !== confirmPassword) {
+//       return res.status(400).json({
+//         success: false,
+//         message: 'Password and confirm password do not match.',
+//       });
+//     }
+
+//     const existingUser = await User.findOne({
+//       where: {
+//         [Op.or]: [
+//           { email },
+//           ...(phone ? [{ phone }] : []),
+//         ],
+//       },
+//     });
+
+//     if (existingUser) {
+//       return res.status(409).json({
+//         success: false,
+//         message: 'A user with this email or phone already exists.',
+//       });
+//     }
+
+//     const verificationCode = generateCode();
+//     const user = await User.create({
+//       firstName,
+//       lastName,
+//       email,
+//       phone,
+//       password: hashPassword(password),
+//       emailVerificationCode: verificationCode,
+//       emailVerificationExpiresAt: codeExpiryDate(),
+//     });
+
+//     // OTP Email Send
+//     await sendVerificationEmail(email, verificationCode);
+
+//     return res.status(201).json({
+//       success: true,
+//       message: 'Account created successfully. Verify your email to continue.',
+//       data: {
+//         user: userResponse(user),
+//         //verificationCode,
+//       },
+//     });
+//   } catch (error) {
+//     return res.status(500).json({
+//       success: false,
+//       message: 'Unable to create account.',
+//       error: error.message,
+//     });
+//   }
+// };
 exports.signup = async (req, res) => {
   try {
     const { firstName, lastName, email, phone, password, confirmPassword } = req.body;
@@ -93,6 +157,8 @@ exports.signup = async (req, res) => {
       });
     }
 
+    const verificationCode = generateCode();
+
     const existingUser = await User.findOne({
       where: {
         [Op.or]: [
@@ -103,13 +169,35 @@ exports.signup = async (req, res) => {
     });
 
     if (existingUser) {
-      return res.status(409).json({
-        success: false,
-        message: 'A user with this email or phone already exists.',
+      // Verified user => block signup
+      if (existingUser.isEmailVerified) {
+        return res.status(409).json({
+          success: false,
+          message: 'A user with this email or phone already exists.',
+        });
+      }
+
+      // Unverified user => update existing record
+      existingUser.firstName = firstName;
+      existingUser.lastName = lastName;
+      existingUser.phone = phone;
+      existingUser.password = hashPassword(password);
+      existingUser.emailVerificationCode = verificationCode;
+      existingUser.emailVerificationExpiresAt = codeExpiryDate();
+
+      await existingUser.save();
+
+      await sendVerificationEmail(email, verificationCode);
+
+      return res.status(200).json({
+        success: true,
+        message: 'Verification code resent successfully.',
+        data: {
+          user: userResponse(existingUser),
+        },
       });
     }
 
-    const verificationCode = generateCode();
     const user = await User.create({
       firstName,
       lastName,
@@ -120,7 +208,6 @@ exports.signup = async (req, res) => {
       emailVerificationExpiresAt: codeExpiryDate(),
     });
 
-    // OTP Email Send
     await sendVerificationEmail(email, verificationCode);
 
     return res.status(201).json({
@@ -128,7 +215,6 @@ exports.signup = async (req, res) => {
       message: 'Account created successfully. Verify your email to continue.',
       data: {
         user: userResponse(user),
-        //verificationCode,
       },
     });
   } catch (error) {
@@ -148,8 +234,51 @@ exports.signup = async (req, res) => {
 
 
 
+// //login
+// exports.login = async (req, res) => {
+//   try {
+//     const { email, phone, password } = req.body;
+//     const loginId = email || phone;
 
-//login
+//     if (!loginId || !password) {
+//       return res.status(400).json({
+//         success: false,
+//         message: 'Email or phone and password are required.',
+//       });
+//     }
+
+//     const user = await User.findOne({
+//       where: email ? { email } : { phone },
+//     });
+
+//     if (!user || !verifyPassword(password, user.password)) {
+//       return res.status(401).json({
+//         success: false,
+//         message: 'Invalid login credentials.',
+//       });
+//     }
+
+//     const token = signToken({
+//       id: user.id,
+//       email: user.email,
+//     });
+
+//     return res.status(200).json({
+//       success: true,
+//       message: 'Logged in successfully.',
+//       data: {
+//         token,
+//         user: userResponse(user),
+//       },
+//     });
+//   } catch (error) {
+//     return res.status(500).json({
+//       success: false,
+//       message: 'Unable to login.',
+//       error: error.message,
+//     });
+//   }
+// };
 exports.login = async (req, res) => {
   try {
     const { email, phone, password } = req.body;
@@ -166,10 +295,25 @@ exports.login = async (req, res) => {
       where: email ? { email } : { phone },
     });
 
-    if (!user || !verifyPassword(password, user.password)) {
+    if (!user) {
       return res.status(401).json({
         success: false,
         message: 'Invalid login credentials.',
+      });
+    }
+
+    if (!verifyPassword(password, user.password)) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid login credentials.',
+      });
+    }
+
+    // Email verification check
+    if (!user.isEmailVerified) {
+      return res.status(403).json({
+        success: false,
+        message: 'Please verify your email before logging in.',
       });
     }
 
